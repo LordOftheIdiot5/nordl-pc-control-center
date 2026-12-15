@@ -15,8 +15,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import webbrowser
 
 import psutil
+import hardware
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 WEB = Path(__file__).resolve().parent / "web"
 GIB = 1024**3
 LOCAL_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "zfs", "bcachefs",
@@ -24,7 +25,8 @@ LOCAL_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "zfs", "bcachefs",
             "ufs", "overlay", "aufs", "reiserfs", "refs"}
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8"),
-          "/app.js": ("app.js", "text/javascript; charset=utf-8")}
+          "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+          "/hwinfo.js": ("hwinfo.js", "text/javascript; charset=utf-8")}
 
 
 def stamp():
@@ -177,7 +179,7 @@ def advise(sample, minutes, devices):
          "Investigate sustained CPU pressure" if cpu_sustained else "No CPU upgrade established",
          f"{ch}/{len(cpu)} observed minutes above or equal to 90%.",
          "Measure representative workloads and rule out memory and thermal limits; verify socket, firmware, cooling and power before buying.")
-    push("Graphics", "unknown", "GPU upgrade not established", "This preview does not collect GPU utilization or VRAM.",
+    push("Graphics", "unknown", "GPU upgrade not established", "Optional GPU readings are not yet included in sustained upgrade advice.",
          "Measure application-specific GPU utilization and performance with a supported provider before buying.")
     rank = {"high": 0, "review": 1, "monitor": 2, "unknown": 3}
     return sorted(rows, key=lambda x: rank[x["level"]])
@@ -198,6 +200,7 @@ class Monitor:
         self.processes = None
         self.sensor_at = -float("inf")
         self.sensor_data = None
+        self.optional = {}
 
     def get_sample(self):
         with self.lock:
@@ -239,6 +242,14 @@ class Monitor:
                 self.sensor_at = time.monotonic()
             return self.sensor_data
 
+    def get_optional(self, name):
+        with self.lock:
+            at, data = self.optional.get(name, (0, None))
+            if data is None or time.monotonic()-at >= 60:
+                data = {"gpu": hardware.gpu, "storage": hardware.storage}[name]()
+                self.optional[name] = (time.monotonic(), data)
+            return data
+
     def overview(self):
         sample = self.get_sample()
         devices = self.get_inventory()
@@ -269,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
                 m = self.server.monitor
                 routes = {"/api/overview": m.overview, "/api/processes": m.get_processes,
                           "/api/sensors": m.get_sensors,
+                          "/api/gpu": lambda: m.get_optional("gpu"),
+                          "/api/storage-health": lambda: m.get_optional("storage"),
                           "/api/identity": lambda: {"application": "nordl-pc-control-center", "version": VERSION}}
                 if self.path not in routes:
                     self.send_error(404)
