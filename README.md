@@ -1,6 +1,6 @@
 # Nordl PC Control Center
 
-**Public preview v0.1.0** — a local, read-only system monitoring dashboard with an evidence-based hardware upgrade advisor. MIT licensed. Built for Windows and Linux; macOS support is experimental and not verified in this release.
+**v1.0.0 — local monitoring edition** — a local, read-only system monitoring dashboard with an evidence-based hardware upgrade advisor. MIT licensed. Built for Windows and Linux; macOS support is experimental and not verified in this release.
 
 This is a clean public edition, not a mirror of the private Nordl infrastructure dashboard. It has its own code, Git history, local port and data boundary. It never needs an online account or external API.
 
@@ -12,6 +12,10 @@ This is a clean public edition, not a mirror of the private Nordl infrastructure
 - On-demand, bounded application-name memory groupings (partial samples marked) and temperatures, if the OS exposes a supported sensor provider.
 - Hardware upgrade advisor comparing observed memory, CPU and storage pressure. It explicitly marks incomplete evidence, doesn't assume compatibility, and never buys or changes anything.
 - Self-contained accessible browser UI, no analytics, CDN assets, remote data, or persistent telemetry.
+
+## Download packages
+
+The release provides an unsigned standalone Windows x64 ZIP (no separate Python installation), an optional source installer (Python 3.10+ and internet/PyPI required), and Debian/Ubuntu .deb (Python and python3-psutil required). Extract the standalone ZIP and run Install-Standalone.cmd for a per-user installation, or Start-Nordl.cmd for portable use. Close the app before running Uninstall-Standalone.cmd. The source ZIP uses Install-Windows.cmd. It installs per-user with explicit confirmation, refuses overwrite, does not start services, and has no automatic startup. On Debian-compatible systems use `sudo apt install ./nordl-pc-control-center_1.0.0_all.deb`, then `nordl-pc-control-center --open`. Verify SHA256SUMS.txt. Standalone Windows x64 ZIP is built by CI. Windows packages are unsigned; verify the SHA256 checksum and publisher before running. Fedora RPM is not included. Linux tar archive is source-based.
 
 ## Run locally
 
@@ -57,7 +61,9 @@ node --check web/app.js  # optional syntax check; Node is not needed to run the 
 | Supported local storage capacity | Yes | Yes |
 | On-demand process name/RSS groups | Yes | Yes |
 | Temperatures from existing OS provider | Often unavailable | When supported |
-| GPU/VRAM, SMART, dedicated fan sensors | Not implemented | Not implemented |
+| GPU/VRAM | NVIDIA when supported; Windows DXGI / WDDM counters, busiest reported engine | NVIDIA and AMD/Intel sysfs when supported |
+| SSD health / temperature | Windows Storage Management when exposed | NVMe/ATA health where readable; native temperature and optional smartctl |
+| Existing HWiNFO CSV | Local browser import; optional follow in compatible Chromium browsers | CSV import; native temperatures when supported |
 | Automatic cleanup/service control | Not offered | Not offered |
 
 Container or virtual-machine metrics may reflect the environment visible to its OS rather than host hardware. Sensor channels are not assigned to physical devices without evidence. The app does not infer a GPU or SSD health score from missing data, promise performance gains, or assert a specific upgrade is compatible. RSS groups may double-count shared memory.
@@ -66,8 +72,8 @@ Container or virtual-machine metrics may reflect the environment visible to its 
 
 ## Roadmap
 
-- Optional HWiNFO CSV (Windows) and OS-specific Linux sensor adapters.
-- More portable GPU / VRAM and SSD health providers with explicit capability detection.
+- Validate GPU/VRAM and SMART across real hardware; expand Linux ATA wear support.
+- Broader hardware acceptance and browser follow-mode verification.
 - Optional local persistent aggregate history with retention settings.
 - Signed downloadable packages and broader hardware/OS acceptance testing.
 
@@ -76,3 +82,6 @@ Each feature must keep the local-only read-only security boundary. No release cl
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Report bugs using synthetic or redacted samples only. Do not attach raw telemetry, process lists, private paths, or credentials. License: [MIT](LICENSE).
+
+## Release acceptance
+See [RELEASE-ACCEPTANCE.md](RELEASE-ACCEPTANCE.md). Stable scope is the tested core monitoring and packaging paths; optional hardware integrations are best-effort and not a universal compatibility guarantee.

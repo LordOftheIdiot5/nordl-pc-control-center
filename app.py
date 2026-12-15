@@ -1,4 +1,4 @@
-"""Nordl PC Control Center public preview. All data remains on loopback."""
+"""Nordl PC Control Center public edition. All data remains on loopback."""
 from __future__ import annotations
 
 import argparse
@@ -15,8 +15,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import webbrowser
 
 import psutil
+import hardware
 
-VERSION = "0.1.0"
+VERSION = "1.0.0"
 WEB = Path(__file__).resolve().parent / "web"
 GIB = 1024**3
 LOCAL_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "zfs", "bcachefs",
@@ -24,7 +25,8 @@ LOCAL_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "zfs", "bcachefs",
             "ufs", "overlay", "aufs", "reiserfs", "refs"}
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8"),
-          "/app.js": ("app.js", "text/javascript; charset=utf-8")}
+          "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+          "/hwinfo.js": ("hwinfo.js", "text/javascript; charset=utf-8")}
 
 
 def stamp():
@@ -177,10 +179,28 @@ def advise(sample, minutes, devices):
          "Investigate sustained CPU pressure" if cpu_sustained else "No CPU upgrade established",
          f"{ch}/{len(cpu)} observed minutes above or equal to 90%.",
          "Measure representative workloads and rule out memory and thermal limits; verify socket, firmware, cooling and power before buying.")
-    push("Graphics", "unknown", "GPU upgrade not established", "This preview does not collect GPU utilization or VRAM.",
+    push("Graphics", "unknown", "GPU upgrade not established", "Optional GPU readings are not yet included in sustained upgrade advice.",
          "Measure application-specific GPU utilization and performance with a supported provider before buying.")
     rank = {"high": 0, "review": 1, "monitor": 2, "unknown": 3}
     return sorted(rows, key=lambda x: rank[x["level"]])
+
+
+def gpu_advice(samples):
+    # Require measured repeated VRAM pressure on the same provider/device.
+    groups={}
+    for s in samples:
+        for d in s.get("devices",[]):
+            t,u=d.get("vramTotal"),d.get("vramUsed")
+            if isinstance(t,(int,float)) and t>0 and isinstance(u,(int,float)) and u>=0:
+                groups.setdefault((d["id"],d["name"]),[]).append(u/t)
+    out=[]
+    for (_,name),v in groups.items():
+        hits=sum(x>=.9 for x in v)
+        if len(v)>=10 and hits/len(v)>=.7:
+            out.append({"part":"Graphics: "+name,"level":"review","title":"Review sustained dedicated-memory pressure",
+                        "evidence":f"{hits}/{len(v)} optional samples at or above 90% of reported dedicated capacity.",
+                        "action":"Check application performance, GPU memory allocation, shared memory and compatible GPU options before buying. Integrated GPU capacity may not represent a replaceable card."})
+    return out[:8]
 
 
 class Monitor:
@@ -198,6 +218,9 @@ class Monitor:
         self.processes = None
         self.sensor_at = -float("inf")
         self.sensor_data = None
+        self.optional = {}
+        self.hardware_history = deque(maxlen=120)
+        self.io_previous = None
 
     def get_sample(self):
         with self.lock:
@@ -239,6 +262,37 @@ class Monitor:
                 self.sensor_at = time.monotonic()
             return self.sensor_data
 
+    def disk_rates(self):
+        with self.lock:
+            now=time.monotonic()
+            try:
+                old=self.io_previous
+                if old and now-old[0]<3:return old[3]
+                c=psutil.disk_io_counters()
+                if c is None:return {"timestamp":stamp(),"read":None,"write":None}
+                data={"timestamp":stamp(),"read":None,"write":None}
+                if old and now-old[0]<=120:
+                    dt=now-old[0]
+                    for k,v,prev in (("read",c.read_bytes,old[1]),("write",c.write_bytes,old[2])):
+                        if v>=prev:data[k]=(v-prev)/dt
+                self.io_previous=(now,c.read_bytes,c.write_bytes,data)
+                return data
+            except (OSError,psutil.Error):
+                return {"timestamp":stamp(),"read":None,"write":None}
+
+    def hardware_advice(self):
+        with self.lock:
+            return gpu_advice(list(self.hardware_history))
+
+    def get_optional(self, name):
+        with self.lock:
+            at, data = self.optional.get(name, (0, None))
+            if data is None or time.monotonic()-at >= (15 if name=="gpu" else 120):
+                data = {"gpu": hardware.gpu, "storage": hardware.storage}[name]()
+                self.optional[name] = (time.monotonic(), data)
+                if name=="gpu":self.hardware_history.append(data)
+            return data
+
     def overview(self):
         sample = self.get_sample()
         devices = self.get_inventory()
@@ -248,7 +302,7 @@ class Monitor:
             minutes = [x for x in self.minutes if now - 3600 <= x["epoch"] <= now]
             return {"version": VERSION, "sample": sample, "inventory": devices,
                     "history": points, "observedMinutes": len(minutes),
-                    "advice": advise(sample, minutes, devices["disks"])}
+                    "advice": advise(sample, minutes, devices["disks"]) + self.hardware_advice()}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -269,6 +323,9 @@ class Handler(BaseHTTPRequestHandler):
                 m = self.server.monitor
                 routes = {"/api/overview": m.overview, "/api/processes": m.get_processes,
                           "/api/sensors": m.get_sensors,
+                          "/api/gpu": lambda: m.get_optional("gpu"),
+                          "/api/storage-health": lambda: m.get_optional("storage"),
+                          "/api/disk-rates": m.disk_rates,
                           "/api/identity": lambda: {"application": "nordl-pc-control-center", "version": VERSION}}
                 if self.path not in routes:
                     self.send_error(404)
