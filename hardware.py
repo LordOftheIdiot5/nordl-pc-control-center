@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import windows_gpu
 from datetime import datetime, timezone
 
 def number(value, low=0, high=1e15):
@@ -59,6 +60,42 @@ def nvidia_rows(raw):
                         temperature=number(r[5], -40, 200), source="nvidia-smi"))
     return out[:16]
 
+def windows_rows(adapters, counters):
+    # WDDM names contain a LUID and physical node. Group process readings by
+    # individual engine; the busiest reported engine is not a sum across engines.
+    grouped={}
+    for r in counters:
+        if not isinstance(r,dict):continue
+        m=re.search(r"luid_0x([0-9a-f]+)_0x([0-9a-f]+)_phys_(\d+)",str(r.get("Name","")),re.I)
+        if not m:continue
+        key=(int(m[1],16),int(m[2],16),int(m[3]))
+        g=grouped.setdefault(key,{"engines":{},"used":None})
+        v=number(r.get("DedicatedUsage"))
+        if v is not None: g["used"]=v
+        e=re.search(r"_eng_(\d+)_engtype_",str(r.get("Name","")),re.I)
+        u=number(r.get("UtilizationPercentage"),0,100)
+        if e and u is not None:g["engines"][e[1]]=g["engines"].get(e[1],0)+u
+    for key in adapters:
+        if not any(k[:2]==key for k in grouped): grouped[(*key,0)]={"engines":{},"used":None}
+    out=[]
+    for key,g in sorted(grouped.items())[:16]:
+        a=adapters.get(key[:2],{})
+        # Multi-node totals are not partitioned; only single-node capacity is shown.
+        total=a.get("vramTotal") if sum(k[:2]==key[:2] for k in grouped)==1 else None
+        out.append(dict(id=f"wddm-{key[0]:08x}-{key[1]:08x}-{key[2]}",name=a.get("name") or "Windows GPU adapter",
+            utilization=min(100,max(g["engines"].values())) if g["engines"] else None,
+            vramUsed=g["used"],vramTotal=total,temperature=None,power=None,
+            source="Windows DXGI / WDDM counters",utilizationKind="Busiest reported engine"))
+    return out
+
+def hwmon_temp(device):
+    readings=[]
+    for h in sorted((device/"hwmon").glob("hwmon*"))[:8]:
+        for p in sorted(h.glob("temp*_input"))[:16]:
+            n=number(read(p),-40000,200000)
+            if n is not None:readings.append(n/1000)
+    return max(readings) if readings else None
+
 def gpu():
     sys = platform.system()
     candidates = [Path("/usr/bin/nvidia-smi")] if sys == "Linux" else [
@@ -68,24 +105,28 @@ def gpu():
     rows = nvidia_rows(run(exe, ["--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"]))
     if sys == "Linux":
         for p in sorted(Path("/sys/class/drm").glob("card*"))[:64]:
-            if not re.fullmatch(r"card\d+", p.name) or read(p/"device/vendor") != "0x1002":
+            if not re.fullmatch(r"card\d+", p.name) or read(p/"device/vendor") not in ("0x1002","0x8086"):
                 continue
             d=p/"device"
-            rows.append(dict(name="AMD GPU ("+p.name+")", id=p.name,
+            vendor=read(d/"vendor")
+            rows.append(dict(name=("AMD" if vendor=="0x1002" else "Intel")+" GPU ("+p.name+")", id=p.name,
                              utilization=number(read(d/"gpu_busy_percent"),0,100),
                              vramUsed=number(read(d/"mem_info_vram_used")),
                              vramTotal=number(read(d/"mem_info_vram_total")),
-                             temperature=None, source="Linux AMD DRM sysfs"))
-    if sys == "Windows" and not rows:
-        # Adapter memory counters are not a VRAM capacity measurement.
-        for r in powershell("Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory -OperationTimeoutSec 3 | Select-Object -First 16 Name,DedicatedUsage,SharedUsage | ConvertTo-Json -Compress"):
-            if not isinstance(r,dict): continue
-            name=str(r.get("Name",""))
-            if not re.fullmatch(r"luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+_phys_\d+",name): continue
-            rows.append(dict(name="Windows adapter "+str(len(rows)+1),id=name,
-                             utilization=None,vramUsed=number(r.get("DedicatedUsage")),vramTotal=None,
-                             temperature=None,source="Windows adapter dedicated-memory counter"))
-    return result(rows[:16], "GPU readings depend on drivers. Windows fallback reports dedicated usage without capacity or utilization; HWiNFO can supply additional channels.")
+                             temperature=hwmon_temp(d), source="Linux DRM sysfs"))
+    if sys == "Windows":
+        # Native vendor-neutral adapter inventory; WDDM counters optional.
+        # Use WDDM/DXGI instead of combining uncorrelated NVIDIA indexes.
+        native=windows_gpu.adapters()
+        counters=powershell("""
+          $m=@(); $e=@()
+          try {$m=@(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory -OperationTimeoutSec 3 | Select-Object -First 64 Name,DedicatedUsage)} catch {}
+          try {$e=@(Get-CimInstance -ClassName Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -OperationTimeoutSec 3 | Select-Object -First 2048 Name,UtilizationPercentage)} catch {}
+          @($m+$e) | ConvertTo-Json -Compress
+        """)
+        w=windows_rows(native,counters)
+        if w: rows=w
+    return result(rows[:16], "GPU readings depend on drivers. Windows utilization is the busiest reported engine, not a sum of engines. Unavailable counters remain unknown.")
 
 def result(rows,note):
     return {"timestamp":datetime.now(timezone.utc).isoformat(),"state":"available" if rows else "unavailable","devices":rows,"note":note}
@@ -136,4 +177,16 @@ def storage():
             rows.append(dict(name=p.name+" "+(read(p/"model") or "NVMe")[:100],
                              health=d.get("health"),temperature=reported if reported is not None else max(temps) if temps else None,
                              wear=d.get("wear"),source="Linux NVMe sysfs + smartctl" if any(v is not None for v in d.values()) else "Linux NVMe sysfs (temperature only)"))
-    return result(rows, "Physical disks are not mapped to drive letters. Linux NVMe SMART/wear requires existing smartctl and device access; at most two controllers are queried without elevation. Unknown is not healthy.")
+        for p in sorted(Path("/sys/block").glob("sd*"))[:32]:
+            if not re.fullmatch(r"sd[a-z]+",p.name) or read(p/"removable")!="0":continue
+            # Skip USB and other non-ATA devices. Do not scan or wake disks.
+            try:
+                if not re.search(r"/ata\d+/",str(p.resolve())):continue
+            except OSError:continue
+            d={}
+            if smart and checked<2 and Path("/dev",p.name).exists():
+                checked+=1
+                d=nvme_smart(run(smart,["-j","-n","standby","-H","-A","/dev/"+p.name],timeout=3,smart=True))
+            rows.append(dict(name=p.name+" "+(read(p/"device/model") or "ATA disk")[:100],
+                health=d.get("health"),temperature=d.get("temperature"),wear=None,source="Linux ATA SMART (non-waking, if accessible)"))
+    return result(rows, "Physical disks are not mapped to drive letters. Linux SMART requires existing smartctl and device access; at most two drives are queried without elevation. ATA wear is not inferred. Unknown is not healthy.")

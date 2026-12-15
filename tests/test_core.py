@@ -67,7 +67,7 @@ class Core(unittest.TestCase):
                 with opener.open(base+"/",timeout=5) as r:
                     self.assertIn(b"Hardware upgrade advisor",r.read())
                     self.assertIn("script-src 'self'",r.headers["Content-Security-Policy"])
-                for path in ("/api/overview","/api/identity","/api/processes","/api/sensors","/api/gpu","/api/storage-health"):
+                for path in ("/api/overview","/api/identity","/api/processes","/api/sensors","/api/gpu","/api/storage-health","/api/disk-rates"):
                     with opener.open(base+path,timeout=20) as r:
                         self.assertIsInstance(json.load(r),dict)
                 for req,status in [(Request(base+"/api/overview",headers={"Host":"example.com"}),403),
