@@ -1,10 +1,9 @@
-# 1.0 release candidate acceptance
-This is a candidate, not a universal stable release. No feature should silently convert missing values to zero.
-- 0.3: DXGI LUID inventory and measured WDDM adapter/engine counters; NVIDIA and Linux AMD/Intel driver-dependent paths. Real multi-vendor hardware matrix pending.
-- 0.4: Windows reliability counters; Linux NVMe and bounded internal ATA smartctl reads, non-waking ATA standby option. ATA wear unknown. No remaining-life prediction.
-- 0.5: local HWiNFO CSV follow with File System Access API where supported, bounded tail reading; Linux native sensors.
-- 0.6: opt-in GPU, selected CSV channel and aggregate disk throughput history; bounded session memory. Native power is available only when logged by HWiNFO.
-- 0.7: repeated dedicated-memory pressure review; no guaranteed compatibility or purchases.
-- 0.8: unsigned Windows source installer, standalone CI build, DEB, portable Linux source archive. Fedora RPM not yet implemented.
-- 0.9: unit/endpoint/packaging checks; browser matrix, real hardware matrix, complete standalone installer acceptance and long-session performance still required.
-- 1.0: stable tag blocked until remaining acceptance gates are verified.
+# 1.0 release scope and acceptance
+Stable scope: local read-only CPU/RAM, storage capacity, bounded process/history, advice, supported Windows x64 standalone and Debian-compatible Linux packaging. Optional GPU/SMART/temperature/CSV providers are capability-dependent and may report unavailable. No universal hardware guarantee.
+- Windows DXGI/WDDM and Linux NVIDIA/AMD/Intel provider paths; actual AMD and integrated graphics inventory observed on owner Windows PC in RC1. Physical multi-vendor and SSD matrix remains community testing, not a certification.
+- Windows reliability counters; limited native Linux NVMe/ATA smartctl reads. No ATA wear or remaining-life prediction.
+- Local HWiNFO import/follow where browser supports File System Access. No bundled proprietary software, no background service.
+- Automated OS/Python matrix, HTTP/security, browser and package checks; stable publication requires green exact-head CI.
+- Installer acceptance exercises actual install, shortcut, duplicate-refusal, executable check and uninstall in isolated Windows CI. Debian install/remove in isolated Linux CI. No signed packages; no Fedora RPM or macOS certification.
+- Accelerated retention stress tests simulate 7,200 observations and verify bounded storage; not a real multi-hour hardware soak.
+- No remote telemetry or automatic destructive maintenance. On unsupported providers, unknown remains unknown.

@@ -3,8 +3,8 @@ from pathlib import Path
 import shutil, subprocess, tempfile, zipfile, hashlib, tarfile
 ROOT=Path(__file__).resolve().parent.parent
 OUT=ROOT/"dist"
-VERSION="1.0.0-rc.1"
-DEB_VERSION="1.0.0~rc1"
+VERSION="1.0.0"
+DEB_VERSION="1.0.0"
 FILES=["app.py","hardware.py","windows_gpu.py","README.md","LICENSE","requirements.txt","RELEASE-ACCEPTANCE.md","web/index.html","web/app.css","web/app.js","web/hwinfo.js"]
 def main():
     OUT.mkdir(exist_ok=True)

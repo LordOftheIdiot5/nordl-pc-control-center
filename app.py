@@ -1,4 +1,4 @@
-"""Nordl PC Control Center public preview. All data remains on loopback."""
+"""Nordl PC Control Center public edition. All data remains on loopback."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,7 @@ import webbrowser
 import psutil
 import hardware
 
-VERSION = "1.0.0-rc.1"
+VERSION = "1.0.0"
 WEB = Path(__file__).resolve().parent / "web"
 GIB = 1024**3
 LOCAL_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "zfs", "bcachefs",

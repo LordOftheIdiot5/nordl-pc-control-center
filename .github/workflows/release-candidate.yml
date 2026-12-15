@@ -1,4 +1,4 @@
-name: Public release candidate acceptance
+name: Public release acceptance
 on:
   push:
     branches: [public-v0.2.0-candidate, public-v1-rc]
@@ -43,13 +43,33 @@ jobs:
           $app = 'dist/Nordl-PC-Control-Center/Nordl-PC-Control-Center.exe'
           & $app --check
           if ($LASTEXITCODE) { throw 'Packaged executable self-check failed' }
-          Copy-Item LICENSE,README.md,packaging/Start-Nordl.cmd,packaging/Install-Standalone.ps1,packaging/Install-Standalone.cmd dist/Nordl-PC-Control-Center
-          Compress-Archive -Path dist/Nordl-PC-Control-Center -DestinationPath Nordl-PC-Control-Center-1.0.0-rc.1-Windows-x64.zip
-          Get-FileHash Nordl-PC-Control-Center-1.0.0-rc.1-Windows-x64.zip -Algorithm SHA256 | Format-List
+          Copy-Item LICENSE,README.md,packaging/Start-Nordl.cmd,packaging/Install-Standalone.ps1,packaging/Install-Standalone.cmd,packaging/Uninstall-Standalone.ps1,packaging/Uninstall-Standalone.cmd dist/Nordl-PC-Control-Center
+          $originalLocalAppData=$env:LOCALAPPDATA
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'nordl-install-acceptance'
+          $target=Join-Path $env:LOCALAPPDATA 'Nordl-PC-Control-Center-Standalone\1.0.0'
+          $installer=Resolve-Path 'dist/Nordl-PC-Control-Center/Install-Standalone.ps1'
+          & $installer -AcceptInstall
+          if (-not (Test-Path (Join-Path $target '.nordl-public-install'))) { throw 'Missing installer receipt' }
+          $desktop=[Environment]::GetFolderPath('Desktop')
+          $link=Join-Path $desktop 'Nordl PC Control Center.lnk'
+          if(-not (Test-Path $link)) { throw 'Shortcut missing' }
+          $s=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          if($s.TargetPath -ne (Join-Path $target 'Start-Nordl.cmd')) {throw 'Wrong shortcut target'}
+          $rejected=$false
+          try { & $installer -AcceptInstall } catch { $rejected=$true }
+          if(-not $rejected) {throw 'Overwrite was not refused'}
+          & (Join-Path $target 'Nordl-PC-Control-Center.exe') --check
+          if($LASTEXITCODE) {throw 'Installed app self-check failed'}
+          & (Join-Path $target 'Uninstall-Standalone.ps1') -AcceptUninstall
+          if((Test-Path $target) -or (Test-Path $link)) {throw 'Uninstall left files or shortcut'}
+          $env:LOCALAPPDATA=$originalLocalAppData
+          Set-Location -LiteralPath $env:GITHUB_WORKSPACE
+          Compress-Archive -Path dist/Nordl-PC-Control-Center -DestinationPath Nordl-PC-Control-Center-1.0.0-Windows-x64.zip
+          Get-FileHash Nordl-PC-Control-Center-1.0.0-Windows-x64.zip -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64-standalone
-          path: Nordl-PC-Control-Center-1.0.0-rc.1-Windows-x64.zip
+          path: Nordl-PC-Control-Center-1.0.0-Windows-x64.zip
   linux-package:
     runs-on: ubuntu-latest
     timeout-minutes: 10

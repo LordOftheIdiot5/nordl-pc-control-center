@@ -10,7 +10,7 @@ def main():
     if sys.platform != "win32" or sys.version_info < (3,10):
         raise SystemExit("Windows and Python 3.10+ required.")
     src=Path(__file__).resolve().parent.parent
-    target=Path(os.environ["LOCALAPPDATA"])/"Nordl-PC-Control-Center-Public"/"1.0.0-rc.1"
+    target=Path(os.environ["LOCALAPPDATA"])/"Nordl-PC-Control-Center-Public"/"1.0.0"
     if target.exists():
         raise SystemExit(f"Already exists: {target}. No files changed; use its launcher or choose a fresh installation.")
     print(f"Install to {target}? This installs psutil from PyPI, requires internet, and creates no service.")
